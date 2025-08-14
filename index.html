@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MoonCat PFP Head Overlay</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#171922; --text:#eaeaea; --muted:#9aa0a6; }
+  * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
+  body { margin: 0; color: var(--text); background: radial-gradient(1200px 800px at 20% -10%,#1b1d27 0,#0e0f12 60%); }
+  header { padding: 14px 16px; border-bottom: 1px solid #22252f; background: #11131a; position: sticky; top:0; z-index:3;}
+  header h1 { margin: 0; font-size: 16px; letter-spacing: .4px; }
+  .wrap { display: grid; grid-template-columns: 1fr 320px; gap: 14px; padding: 14px; }
+  @media (max-width: 950px){ .wrap{ grid-template-columns: 1fr; } }
+  .stage { background: #0c0d12; border: 1px solid #22252f; border-radius: 10px; padding: 10px; position: relative; }
+  canvas { width: 100%; height: auto; display:block; background:#000000; border-radius: 8px; }
+  .panel { background: var(--panel); border:1px solid #22252f; border-radius: 10px; padding: 12px; position: sticky; top:70px; }
+  .row { margin-bottom: 10px; }
+  .row label { display:block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  input[type="file"] { width:100%; background:#0f1117; color:#cfd3dc; padding:8px; border-radius:8px; border:1px solid #242734; }
+  input[type="range"] { width:100%; }
+  .btn { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #2b2f3d; background:#0f1117; color:#fff; cursor:pointer; }
+  .btn.primary { background:#2b5cff; border-color:#2b5cff; }
+  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .hint { font-size: 11px; color: var(--muted); }
+  .toggle { display:flex; align-items:center; gap:8px; margin:6px 0 2px; font-size:12px; color: var(--muted);}
+  .pill { background:#0f1117; border:1px solid #242734; padding:6px 8px; border-radius:7px; display:inline-flex; gap:8px; }
+  .kbd{padding:2px 6px;border-radius:6px;border:1px solid #2a2e3a;background:#11131a;font-size:11px;}
+  footer{padding:8px 14px;color:#737a86;font-size:12px;}
+</style>
+</head>
+<body>
+  <header><h1>MoonCat Headifier — overlay a MoonCat on any PFP</h1></header>
+  <div class="wrap">
+    <div class="stage">
+      <canvas id="c"></canvas>
+    </div>
+
+    <div class="panel">
+      <div class="row">
+        <label>PFP image</label>
+        <input id="pfp" type="file" accept="image/*">
+      </div>
+      <div class="row">
+        <label>MoonCat image (PNG with or without background)</label>
+        <input id="cat" type="file" accept="image/*">
+      </div>
+
+      <div class="row grid2">
+        <div>
+          <label>Scale</label>
+          <input id="scale" type="range" min="0.1" max="3" step="0.01" value="0.4">
+        </div>
+        <div>
+          <label>Rotate</label>
+          <input id="rotate" type="range" min="-180" max="180" step="1" value="0">
+        </div>
+      </div>
+
+      <div class="row grid2">
+        <div>
+          <label>X position</label>
+          <input id="posx" type="range" min="0" max="1" step="0.001" value="0.5">
+        </div>
+        <div>
+          <label>Y position</label>
+          <input id="posy" type="range" min="0" max="1" step="0.001" value="0.22">
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="toggle">
+          <input id="shadow" type="checkbox" checked>
+          <span>Soft glow behind MoonCat</span>
+        </div>
+        <div class="toggle">
+          <input id="flip" type="checkbox">
+          <span>Flip horizontally</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="pill">
+          <div class="toggle">
+            <input id="keyOn" type="checkbox">
+            <span>Remove solid background</span>
+          </div>
+          <input id="keyColor" type="color" value="#000000" title="Pick color to remove">
+          <input id="keyTol" type="range" min="0" max="120" step="1" value="30" title="Tolerance">
+        </div>
+        <div class="hint">Tip: for MoonCats with black boxes, toggle removal and keep color at black. Increase tolerance if edges remain.</div>
+      </div>
+
+      <div class="row grid2">
+        <button id="reset" class="btn">Reset MoonCat</button>
+        <button id="download" class="btn primary">Export PNG</button>
+      </div>
+
+      <div class="row hint">
+        Drag on canvas to move MoonCat. Mouse wheel = zoom. Hold <span class="kbd">R</span> + drag left/right to rotate. Works on mobile (drag + sliders).
+      </div>
+    </div>
+  </div>
+
+  <footer>All processing is local to your browser. No uploads.</footer>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+
+  // UI
+  const pfpIn = document.getElementById('pfp');
+  const catIn = document.getElementById('cat');
+  const scaleIn = document.getElementById('scale');
+  const rotIn   = document.getElementById('rotate');
+  const posxIn = document.getElementById('posx');
+  const posyIn = document.getElementById('posy');
+  const shadowIn = document.getElementById('shadow');
+  const flipIn = document.getElementById('flip');
+  const keyOn = document.getElementById('keyOn');
+  const keyColor = document.getElementById('keyColor');
+  const keyTol = document.getElementById('keyTol');
+  const resetBtn = document.getElementById('reset');
+  const dlBtn = document.getElementById('download');
+
+  // State
+  let pfpImg = null;
+  let catImg = null;
+  let catProcessed = null; // offscreen canvas after chroma key
+  let viewW = 900, viewH = 900;
+
+  const state = { sx:0.5, sy:0.22, sc:0.4, rot:0, dragging:false, lastX:0, lastY:0, rotating:false };
+
+  function clamp(v,min,max){ return Math.max(min, Math.min(max,v)); }
+
+  function setCanvasSize(w,h){
+    viewW = w; viewH = h;
+    canvas.width = Math.round(w*dpr);
+    canvas.height = Math.round(h*dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+
+  function fitPFP(img){
+    const maxSide = 1000; // keep big enough for crisp exports
+    const ratio = Math.min(maxSide/img.width, maxSide/img.height, 1);
+    setCanvasSize(Math.round(img.width*ratio), Math.round(img.height*ratio));
+  }
+
+  function loadImage(file){
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); res(img); };
+      img.onerror = (e)=> rej(e);
+      img.src = url;
+    });
+  }
+
+  function chromaKey(source){
+    if(!keyOn.checked) return source;
+    const color = hexToRgb(keyColor.value);
+    const tol = +keyTol.value;
+
+    const off = document.createElement('canvas');
+    const octx = off.getContext('2d');
+    off.width = source.width;
+    off.height = source.height;
+    octx.drawImage(source,0,0);
+
+    const imgData = octx.getImageData(0,0,off.width,off.height);
+    const d = imgData.data;
+    for(let i=0;i<d.length;i+=4){
+      const r=d[i], g=d[i+1], b=d[i+2];
+      if(colorDist({r,g,b}, color) <= tol){
+        d[i+3] = 0;
+      }
+    }
+    octx.putImageData(imgData,0,0);
+    return off;
+  }
+
+  function hexToRgb(hex){
+    const m = hex.replace('#','');
+    const bigint = parseInt(m,16);
+    if(m.length===6){
+      return { r:(bigint>>16)&255, g:(bigint>>8)&255, b:bigint&255 };
+    }
+    return {r:0,g:0,b:0};
+  }
+  function colorDist(a,b){
+    // perceptual-ish Euclidean
+    return Math.sqrt((a.r-b.r)**2 + (a.g-b.g)**2 + (a.b-b.b)**2);
+  }
+
+  function redraw(){
+    ctx.clearRect(0,0,viewW,viewH);
+    if(pfpImg){
+      ctx.drawImage(pfpImg,0,0,viewW,viewH);
+    } else {
+      // placeholder grid
+      ctx.fillStyle = '#0f1117'; ctx.fillRect(0,0,viewW,viewH);
+      ctx.strokeStyle = '#232634'; ctx.lineWidth = 1;
+      const s = 20; ctx.beginPath();
+      for(let x=0;x<viewW;x+=s){ ctx.moveTo(x,0); ctx.lineTo(x,viewH); }
+      for(let y=0;y<viewH;y+=s){ ctx.moveTo(0,y); ctx.lineTo(viewW,y); }
+      ctx.stroke();
+    }
+
+    if(catProcessed){
+      const w = viewW * state.sc;
+      const aspect = catProcessed.width / catProcessed.height || 1;
+      const h = w / aspect;
+      const x = state.sx * viewW;
+      const y = state.sy * viewH;
+
+      ctx.save();
+      ctx.translate(x, y);
+      if(flipIn.checked) ctx.scale(-1,1);
+      ctx.rotate(state.rot * Math.PI / 180);
+
+      if(shadowIn.checked){ ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6; }
+      else { ctx.shadowBlur = 0; }
+
+      ctx.drawImage(catProcessed, -w/2, -h/2, w, h);
+      ctx.restore();
+    }
+  }
+
+  function resetCatDefaults(){
+    scaleIn.value = state.sc = 0.4;
+    rotIn.value = state.rot = 0;
+    posxIn.value = state.sx = 0.5;
+    posyIn.value = state.sy = 0.22;
+  }
+
+  // Event wiring
+  pfpIn.addEventListener('change', async (e)=>{
+    const f = e.target.files[0]; if(!f) return;
+    pfpImg = await loadImage(f);
+    fitPFP(pfpImg);
+    redraw();
+  });
+
+  catIn.addEventListener('change', async (e)=>{
+    const f = e.target.files[0]; if(!f) return;
+    catImg = await loadImage(f);
+    resetCatDefaults();
+    catProcessed = chromaKey(catImg);
+    redraw();
+  });
+
+  [scaleIn, rotIn, posxIn, posyIn, shadowIn, flipIn, keyOn, keyColor, keyTol].forEach(el=>{
+    el.addEventListener('input', ()=>{
+      state.sc = +scaleIn.value;
+      state.rot = +rotIn.value;
+      state.sx = +posxIn.value;
+      state.sy = +posyIn.value;
+      if(catImg) catProcessed = chromaKey(catImg);
+      redraw();
+    });
+  });
+
+  resetBtn.addEventListener('click', ()=>{
+    resetCatDefaults();
+    redraw();
+  });
+
+  dlBtn.addEventListener('click', ()=>{
+    const link = document.createElement('a');
+    link.download = 'mooncat-pfp.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+
+  // Canvas interactions: drag, wheel zoom, R+drag rotate
+  let isDown=false, isRot=false;
+  canvas.addEventListener('pointerdown', (e)=>{
+    isDown = true;
+    isRot = e.shiftKey || rotateKeyDown; // hold Shift or 'R'
+    state.lastX = e.clientX; state.lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e)=>{
+    if(!isDown) return;
+    const dx = (e.clientX - state.lastX) / viewW;
+    const dy = (e.clientY - state.lastY) / viewH;
+    state.lastX = e.clientX; state.lastY = e.clientY;
+    if(isRot){
+      state.rot = clamp(state.rot + dx*180, -180, 180);
+      rotIn.value = state.rot;
+    } else {
+      state.sx = clamp(state.sx + dx, 0, 1);
+      state.sy = clamp(state.sy + dy, 0, 1);
+      posxIn.value = state.sx; posyIn.value = state.sy;
+    }
+    redraw();
+  });
+  canvas.addEventListener('pointerup', ()=>{ isDown=false; isRot=false; });
+  canvas.addEventListener('wheel', (e)=>{
+    e.preventDefault();
+    const delta = Math.sign(e.deltaY) * -0.03; // natural zoom
+    state.sc = clamp(state.sc + delta, +scaleIn.min, +scaleIn.max);
+    scaleIn.value = state.sc;
+    redraw();
+  }, { passive:false });
+
+  let rotateKeyDown=false;
+  window.addEventListener('keydown', (e)=>{ if(e.key==='r' || e.key==='R') rotateKeyDown=true; });
+  window.addEventListener('keyup',   (e)=>{ if(e.key==='r' || e.key==='R') rotateKeyDown=false; });
+
+  // Initialize
+  setCanvasSize(900,900);
+  redraw();
+})();
+</script>
+</body>
+</html>
